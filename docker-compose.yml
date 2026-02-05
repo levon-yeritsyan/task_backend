@@ -1,0 +1,55 @@
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-tile_orders}
+      MYSQL_USER: ${MYSQL_USER:-tile_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-tile_secret}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_secret}
+    volumes:
+      - mysqldata:/var/lib/mysql
+      - ./db/dump.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root_secret}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  manticore:
+    image: manticoresearch/manticore
+    environment:
+      MCL: 1
+    volumes:
+      - manticore_data:/var/lib/manticore
+    ports:
+      - "9306:9306"
+      - "9308:9308"
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h0 -P9306 -e 'show status'"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      APP_PORT: ${APP_PORT:-8000}
+      DATABASE_URL: ${DATABASE_URL:-mysql+aiomysql://tile_user:tile_secret@db:3306/tile_orders}
+      MANTICORE_HOST: ${MANTICORE_HOST:-manticore}
+      MANTICORE_PORT: ${MANTICORE_PORT:-9308}
+    ports:
+      - "${APP_PORT:-8000}:${APP_PORT:-8000}"
+    depends_on:
+      db:
+        condition: service_healthy
+      manticore:
+        condition: service_healthy
+    volumes:
+      - ./app:/app/app
+      - ./tests:/app/tests
+
+volumes:
+  mysqldata:
+  manticore_data:
